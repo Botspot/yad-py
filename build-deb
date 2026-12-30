@@ -33,6 +33,8 @@ while IFS= read -r -d '' file ;do
 done < <(find yadpy -name '*.py' -print0)
 install -D -m 755 -t "$lib/examples" examples/*
 install -m 644 README.md docs/*.md "$doc"
+mkdir -p "$root/usr/share/man/man1"
+gzip -9n < docs/yad-py.1 > "$root/usr/share/man/man1/yad-py.1.gz"
 
 cat > "$doc/copyright" <<EOF
 Format: https://www.debian.org/doc/packaging-manuals/copyright-format/1.0/
@@ -41,6 +43,13 @@ Source: https://github.com/Botspot/yad-py
 
 Files: *
 Copyright: Botspot
+License: GPL-3
+
+Files: usr/share/man/man1/yad-py.1.gz
+Copyright: Botspot
+ 2008-2017 Victor Ananjevsky (manual page of yad, which this one is based on)
+License: GPL-3
+
 License: GPL-3
  On Debian systems, the full text of the GNU General Public License
  version 3 can be found in the file /usr/share/common-licenses/GPL-3.

@@ -134,7 +134,7 @@ GROUPS = (
     )),
     ('form', 'Form options', (
         ('form', 'b', '', 'Display form dialog'),
-        ('field', 'c', 'LABEL[:TYPE]', 'Add field to form (see man page of yad for list of possible types)'),
+        ('field', 'c', 'LABEL[:TYPE]', 'Add field to form (the types are listed in "man yad-py")'),
         ('align', 'c', 'TYPE', 'Set alignment of field labels (left, center or right)'),
         ('columns', 'i', 'NUMBER', 'Set number of columns in form'),
         ('scroll', 'b', '', 'Make form scrollable'),
@@ -156,7 +156,7 @@ GROUPS = (
     )),
     ('list', 'List options', (
         ('list', 'b', '', 'Display list dialog'),
-        ('column', 'c', 'COLUMN[:TYPE]', 'Set the column header (see man page of yad for list of possible types)'),
+        ('column', 'c', 'COLUMN[:TYPE]', 'Set the column header (the types are listed in "man yad-py")'),
         ('checklist', 'b', '', 'Use checkboxes for first column'),
         ('radiolist', 'b', '', 'Use radioboxes for first column'),
         ('no-headers', 'b', '', "Don't show column headers"),

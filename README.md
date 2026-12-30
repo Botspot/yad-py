@@ -23,6 +23,8 @@ It does not replace the original yad. Run `yad-py`, or add this line to the begi
 [ -d /usr/lib/yad-py/bin ] && PATH="/usr/lib/yad-py/bin:$PATH"
 ```
 
+All options are explained in `man yad-py`. Without installing, use `man docs/yad-py.1`.
+
 `./build-deb` creates the package.
 
 ## Try it without installing
@@ -86,6 +88,10 @@ tests/startup.py     # speed
 ```
 
 They need `yad`, `xvfb`, `xdotool`, `x11-utils` and `dbus`, and run on an invisible screen. For Wayland, `tests/screen` starts an invisible one to click around on and take screenshots. It needs `sway`, `wayvnc` and `grim`.
+
+## Credits
+
+Written by [Botspot](https://github.com/Botspot), with the assistance of Claude Opus 5.6, an AI model by Anthropic. The original [yad](https://github.com/v1cont/yad) was written by Victor Ananjevsky.
 
 ## License
 

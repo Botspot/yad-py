@@ -314,6 +314,22 @@ def test_two_instances(session):
     session.display.xdotool('windowclose', third_window)
 
 
+def test_man_page(_):
+    """The manual page describes every option and type, and nothing that does not exist."""
+    import re
+    from yadpy.options import COLUMN_TYPES, FIELD_TYPES, KINDS
+    with open(os.path.join(os.path.dirname(os.path.dirname(os.path.realpath(__file__))), 'docs', 'yad-py.1'), encoding='utf-8') as file:
+        page = file.read().replace('\\-', '-')
+    heads = re.findall(r'^\.TP.*\n(.*)', page, re.MULTILINE)
+    options = [name for head in heads for name in re.findall(r'--([a-z][a-z-]*)', head) if not name.startswith('help')]
+    assert set(options) == set(KINDS), set(options) ^ set(KINDS)
+    assert len(options) == len(set(options)), 'an option is described twice'
+    for option, types in (('--field=', FIELD_TYPES), ('--column=', COLUMN_TYPES)):
+        part = page[page.index('.BI ' + option):]
+        described = re.findall(r'^\.TP.*\n\.B ([A-Z]+)$', part[:part.index('\n.RE')], re.MULTILINE)
+        assert sorted(described) == sorted(types), set(described) ^ set(types)
+
+
 def test_pane_size(session):
     """A pane gets the size that was asked for, in addition to the main dialog, also if that one has no --width."""
     args = '--list', '--column=Item', 'one', 'two'
