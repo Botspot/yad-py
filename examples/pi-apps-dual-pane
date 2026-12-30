@@ -1,0 +1,120 @@
+#!/bin/bash
+#proof of concept: the main window of Pi-Apps as a single window with two panes.
+#This does not need a fixed window position, so it runs directly on wayland instead of xwayland. Pi-Apps itself is not modified.
+#
+#What the gui script of Pi-Apps needs to do by hand, and is not in here:
+# - get_positions: calculating the coordinates to place two windows side by side
+# - $detailspid and kill_details: closing the previous details window
+# - xdotool and wmctrl loops to raise the details window
+# - "sleep 0.5" to avoid losing the first lines of the app list
+#
+#Usage: pi-apps-dual-pane [folder of Pi-Apps]
+
+export DIRECTORY="${1:-$HOME/pi-apps}"
+[ -f "${DIRECTORY}/api" ] || { echo "Pi-Apps was not found at ${DIRECTORY}" 1>&2; exit 1; }
+
+yad() { #use yad-py, also in the functions of the Pi-Apps api
+  "$yadpy" "$@"
+}
+yadpy="$(readlink -f "$(dirname "$0")/../bin/yad")"
+export yadpy
+[ -x "$yadpy" ] || { echo "yad-py was not found at $yadpy" 1>&2; exit 1; }
+
+set -a #make all functions available to the commands that yad runs
+source "${DIRECTORY}/api"
+unset GDK_BACKEND #the api forces xwayland
+yadflags=(--class=Pi-Apps --name=Pi-Apps --window-icon="${DIRECTORY}/icons/logo.png" --title=Pi-Apps --separator='\n')
+
+list_folder() { #show a category in the list. No argument: the main page
+  echo -e '\f' #clear the list
+  "${DIRECTORY}/preload" yad "$1" 2>/dev/null
+}
+
+details() { #show an app in the right pane. The app that was there before is replaced
+  local app status packages website users text button buttons=()
+  app="$(basename "$1")"
+  status="$(app_status "$app")"
+
+  text="<big><b>$app</b></big> ($status)"
+  packages="$(pkgapp_packages_required "$app" 2>/dev/null)"
+  [ -z "$packages" ] || text+=$'\n'"- This app installs: <b>${packages// /, }</b>"
+  website="$(head -n1 "${DIRECTORY}/apps/$app/website" 2>/dev/null)"
+  [ -z "$website" ] || text+=$'\n'"- Website: <a href='$website'>$website</a>"
+  users="$(usercount "$app")"
+  [ "${users:-0}" -gt 20 ] && text+=$'\n'"- <b>$(printf "%'d" "$users")</b> users"
+
+  buttons+=("--button=Scripts!${DIRECTORY}/icons/shellscript.png!See how the app is installed:6")
+  [ "$status" == uninstalled ] || buttons+=("--button=Uninstall!${DIRECTORY}/icons/uninstall.png:2")
+  [ "$status" == installed ] || buttons+=("--button=Install!${DIRECTORY}/icons/install.png:4")
+
+  #It is a normal yad command. "--pane" makes it open inside the main window
+  "$yadpy" --pane=details --text-info --wrap --show-uri --fontname=12 --borders=8 \
+    --text="$text" --image="${DIRECTORY}/apps/$app/icon-64.png" --image-on-top \
+    --filename="${DIRECTORY}/apps/$app/description" "${buttons[@]}"
+  button=$?
+
+  case $button in
+    2|4)
+      local action=install
+      [ $button == 2 ] && action=uninstall
+      if [ "$POC_REAL_ACTIONS" == yes ];then
+        terminal_manage $action "$app"
+      else
+        echo "This is a demo, so it only shows what would be run. To change that, set POC_REAL_ACTIONS=yes"$'\n\n'"terminal_manage $action '$app'" | \
+          "$yadpy" --pane=details --text-info --wrap --borders=8 --button='Back!go-previous':0 && details "$1"
+      fi
+      ;;
+    6)
+      "$yadpy" --pane=details --text-info --borders=8 --button='Back!go-previous':0 \
+        --filename="${DIRECTORY}/apps/$app/$(script_name_cpu "$app" | head -n1)" && details "$1"
+      ;;
+  esac
+}
+
+search() { #ask for a search term in the right pane, and show the results in the list
+  local query results
+  query="$("$yadpy" --pane=details --entry --text='<b>Search for apps</b>' --borders=20 \
+    --image="${DIRECTORY}/icons/search.png" --button='Search!edit-find':0)" || return
+  results="$(app_search "$query" 2>/dev/null)"
+  {
+    echo -e '\f'
+    printf '%s\n' "${DIRECTORY}/icons/back.png" 'Back' '/' 'Return to the main page' ''
+    while read -r app ;do
+      [ -z "$app" ] || printf '%s\n' "${DIRECTORY}/apps/$app/icon-24.png" "$app" "/$app" "$(head -n1 "${DIRECTORY}/apps/$app/description")" ''
+    done <<<"$results"
+  } > "$pipe"
+}
+
+selected() { #runs when something is clicked in the list. $3 is an app or category
+  case "$3" in
+    '') ;;
+    Search/)
+      search
+      ;;
+    *Updates/)
+      echo 'The updater is not part of this demo.' | "$yadpy" --pane=details --text-info --no-buttons --borders=8
+      ;;
+    */)
+      list_folder "${3%/}" > "$pipe"
+      ;;
+    *)
+      details "$3"
+      ;;
+  esac
+}
+
+pipe="$(mktemp -u)" #the app list goes through this pipe, so that it can be changed at any time
+mkfifo "$pipe"
+trap 'rm -f "$pipe"' EXIT
+set +a
+
+exec {list}<>"$pipe" #keep the pipe open, so that it never ends
+list_folder > "$pipe" &
+
+"$yadpy" "${yadflags[@]}" --width=310 --height=500 \
+  --image="${DIRECTORY}/icons/logo-64.png" --image-on-top --text="$(shuf -n 1 "${DIRECTORY}/data/announcements" 2>/dev/null)" \
+  --list --no-headers --column=:IMG --column=Name --column=Sysname:HD --column=tip:HD --column=@fore@:HD --tooltip-column=4 \
+  --select-action='bash -c "selected %s"' \
+  --add-pane=details:right:500 --pane-text='Choose an app on the left' \
+  --button="!${DIRECTORY}/icons/search.png!Search":"bash -c \"selected '' '' Search/\"" \
+  --button='Close!window-close':1 <&$list

@@ -1,0 +1,11 @@
+#!/usr/bin/python3 -S
+# yad-py: a drop-in replacement for yad (Yet Another Dialog).
+# Keep this file tiny: python never caches the bytecode of the main script.
+# The shebang names python directly (not "env python3") so that the process is called "yad": scripts rely on "pkill yad" and "ps -C yad".
+import os
+import sys
+
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.realpath(__file__))))
+from yadpy.main import main
+
+main(sys.argv[1:])

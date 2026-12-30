@@ -1,0 +1,45 @@
+#!/bin/bash
+#a list of installed applications, with details about the selected one beside it.
+#Everything is one window, but the script still uses separate yad commands that do not know about each other.
+
+yad="$(dirname "$(readlink -f "$0")")/../bin/yad"
+[ -x "$yad" ] || yad=yad
+export yad
+
+show_details() { #$1 is the icon (always empty), $2 is the name, $3 is the .desktop file
+  local comment command
+  comment="$(grep -m1 '^Comment=' "$3" | cut -d= -f2-)"
+  command="$(grep -m1 '^Exec=' "$3" | cut -d= -f2-)"
+
+  #this looks and works like any other yad dialog, except that it opens in the pane named "details".
+  #When another app is clicked, that one takes over the pane, and this yad exits with code 252
+  printf '%s\n\n' "${comment:-No description}" "Command: $command" "File: $3" | \
+    "$yad" --pane=details --text-info --wrap --show-uri --fontname=12 --text="<big><b>$2</b></big>" \
+    --image="$(grep -m1 '^Icon=' "$3" | cut -d= -f2-)" --image-on-top --borders=10 \
+    --button='Launch!media-playback-start!Run this application':0 --button='Edit!document-edit!Show the launcher file':2
+
+  case $? in
+    0)
+      gtk-launch "$(basename "$3")"
+      ;;
+    2)
+      "$yad" --pane=details --text-info --filename="$3" --borders=10 --button='Back!go-previous':0 && show_details "$@"
+      ;;
+  esac
+}
+export -f show_details
+
+list_apps() { #3 lines for each app: icon, name, file
+  local file name
+  for file in /usr/share/applications/*.desktop ;do
+    grep -q '^NoDisplay=true' "$file" && continue
+    name="$(grep -m1 '^Name=' "$file")"
+    printf '%s\n' "$(grep -m1 '^Icon=' "$file" | cut -d= -f2-)" "${name#*=}" "$file"
+  done
+}
+
+list_apps | "$yad" --list --title='Applications' --window-icon=system-run --width=300 --height=450 \
+  --no-headers --column=:IMG --column=Name --column=File:HD --search-column=2 --separator='\n' \
+  --select-action='bash -c "show_details %s"' \
+  --add-pane=details:right:450 --pane-text='Click an application on the left' \
+  --button='Close!window-close':1

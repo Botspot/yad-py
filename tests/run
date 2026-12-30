@@ -1,0 +1,21 @@
+#!/bin/bash
+#run all tests. No windows appear on your screen. This takes about 2 minutes on a Raspberry Pi 5.
+cd "$(dirname "$(readlink -f "$0")")/.." || exit 1
+
+for program in Xvfb xdotool xprop yad ;do
+  command -v "$program" >/dev/null || { echo "$program is needed to run the tests" 1>&2; exit 1; }
+done
+
+log="$(mktemp)"
+trap 'rm -f "$log"' EXIT
+result=0
+
+tests/features.py &> "$log" & #while the first half of the comparison runs
+echo "Comparing yad-py with yad..."
+tests/compare.py 1/2 || result=1
+wait $! || result=1
+tests/compare.py 2/2 || result=1
+
+echo "Features and fixed quirks:"
+grep -v '^ok' "$log"
+exit $result

@@ -1,0 +1,108 @@
+#!/bin/bash
+#invisible wayland screen to run dialogs on, without touching the real desktop
+#adapted from dev/test-screen of vdesktop, which got it from the subscreen functions of https://github.com/Botspot/automaton
+
+usage="Usage: tests/screen COMMAND
+  start [WxH]           start the screen (1280x720 if no size is given)
+  run command...        run a command on the screen
+  env                   print the variables that make programs use the screen
+  windows               list the open windows: app_id, title, position and size
+  shot file.png         take a screenshot
+  click X Y [button]    click with the mouse
+  type text             type on the keyboard
+  key name              press a key, like enter or ctrl+s
+  stop                  stop the screen, and everything on it
+To use several screens at once, set YAD_SCREEN to a different name for each of them."
+
+error() { #red text and exit 1
+  echo -e "\e[91m$1\e[0m" 1>&2
+  exit 1
+}
+
+command="$1"
+[ $# == 0 ] || shift
+
+#where this screen keeps its files
+state="$XDG_RUNTIME_DIR/yad-py-screen-${YAD_SCREEN:-main}"
+
+case "$command" in
+  run|env|windows|shot|click|type|key|stop)
+    [ -f "$state/env" ] || error "No test screen is running. Start one with: $0 start"
+    source "$state/env"
+    ;;
+esac
+
+case "$command" in
+  start)
+    #shellcheck disable=SC2046 # there are 2 process IDs in this file
+    [ -f "$state/pid" ] && kill -0 $(<"$state/pid") 2>/dev/null && error "This test screen is already running"
+    rm -rf "$state"
+    mkdir -p "$state"
+    echo "output HEADLESS-1 mode ${1:-1280x720}
+output * bg #30506a solid_color
+xwayland force
+default_border normal
+for_window [title=\".*\"] floating enable
+exec echo \"export WAYLAND_DISPLAY=\$WAYLAND_DISPLAY DISPLAY=\$DISPLAY SWAYSOCK=\$SWAYSOCK XDG_SESSION_TYPE=wayland\" > $state/env" > "$state/sway.conf"
+
+    #sway takes the first free number for its X server. If that is :0, programs of the real desktop could open on this invisible screen
+    #so make the low numbers look taken until sway has started
+    reserved=()
+    for number in {0..19} ;do
+      (set -o noclobber; printf '%10d\n' $$ > "/tmp/.X$number-lock") 2>/dev/null && reserved+=("/tmp/.X$number-lock")
+    done
+    trap '[ -z "${reserved[*]}" ] || rm -f "${reserved[@]}"' EXIT
+
+    WLR_BACKENDS=headless WLR_LIBINPUT_NO_DEVICES=1 WLR_RENDERER=pixman setsid env -u WLR_XWAYLAND sway -c "$state/sway.conf" &>"$state/sway.log" </dev/null &
+    echo $! > "$state/pid"
+
+    for _ in {1..100} ;do
+      [ -s "$state/env" ] && break
+      sleep 0.05
+    done
+    [ -s "$state/env" ] || error "sway did not start: $(tail -5 "$state/sway.log")"
+    rm -f "${reserved[@]}"
+    reserved=()
+    source "$state/env"
+    setsid wayvnc --render-cursor --unix-socket --socket="$state/vnc-ctl.sock" "$state/vnc.sock" &>"$state/wayvnc.log" </dev/null &
+    echo $! >> "$state/pid"
+    for _ in {1..100} ;do
+      [ -S "$state/vnc.sock" ] && break
+      sleep 0.05
+    done
+    [ -S "$state/vnc.sock" ] || error "wayvnc did not start: $(tail -5 "$state/wayvnc.log")"
+    ;;
+  run)
+    exec "$@"
+    ;;
+  env)
+    cat "$state/env"
+    ;;
+  windows)
+    swaymsg -t get_tree | python3 -c '
+import json, sys
+def show(node):
+    if node.get("pid") and node["type"] in ("con", "floating_con"):
+        area = node["rect"]
+        name = node.get("app_id") or "xwayland:" + str(node.get("window_properties", {}).get("class"))
+        print(name, repr(node["name"]), "%d,%d %dx%d" % (area["x"], area["y"], area["width"], area["height"]), sep="\t")
+    for child in node.get("nodes", []) + node.get("floating_nodes", []):
+        show(child)
+show(json.load(sys.stdin))'
+    ;;
+  shot)
+    grim "$1"
+    ;;
+  click|type|key)
+    "$(dirname "$(readlink -f "$0")")/vnc-input.py" "$state/vnc.sock" "$command" "$@"
+    ;;
+  stop)
+    #shellcheck disable=SC2046
+    kill $(<"$state/pid")
+    rm -rf "$state"
+    ;;
+  *)
+    echo "$usage"
+    exit 1
+    ;;
+esac
