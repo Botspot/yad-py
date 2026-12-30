@@ -189,7 +189,8 @@ Let the user select and copy the text of the dialog, and of
 fields in forms.
 .TP
 .BI \-\-borders= NUMBER
-Set the width of the empty border around the content, in pixels.
+Set the width of the empty border around the dialog, in pixels.
+In a pane, it does not surround the buttons.
 .SS Buttons
 .TP
 .BI \-\-button= LABEL\fR[\fP:ID\fR]\fP
@@ -624,6 +625,9 @@ The default is the variable
 .BI \-\-pane= NAME
 Show this dialog in a pane.
 It replaces the previous dialog there, which exits with code 252.
+A dialog from the
+.B \-\-select\-action
+of an older row does not replace that of a newer one, and exits with code 252 right away.
 If there is no window with this pane, the dialog opens as a normal window.
 .IP
 .BR \-\-entry ,
@@ -1431,9 +1435,16 @@ If there is no
 they are added to the end.
 .TP
 .BR %1 ", " %2 ", ..."
-For buttons in forms, the value of the field with this number.
+For
+.B BTN
+and
+.B FBTN
+fields in forms, the value of the field with this number.
 .B %%
 is a percent sign.
+The commands of
+.B \-\-button
+do not get any values.
 .PP
 Values are quoted automatically and arrive as they are, even if they contain spaces, quotes or dollar signs.
 This also works inside of quotes:
@@ -1529,6 +1540,11 @@ The process ID of the dialog.
 .B YAD_XID
 The X11 window ID.
 It is not set on Wayland.
+.TP
+.B YAD_SELECTION
+Only for
+.BR \-\-select\-action :
+tells panes which row was selected last.
 .SH FILES
 .TP
 .I ~/.config/yad.conf

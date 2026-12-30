@@ -248,16 +248,17 @@ class Dialog:
 
     # --- running commands ---
 
-    def spawn(self, command, on_done=None):
-        """Run a command in the background, without a shell. on_done gets its exit code and output."""
+    def spawn(self, command, on_done=None, variables=()):
+        """Run a command in the background, without a shell. on_done gets its exit code and output.
+        variables are added to its environment."""
         try:
             argv = GLib.shell_parse_argv(command)[1]
         except GLib.GError as error:
             warn(f'cannot run "{command}": {error.message}')
             return on_done and on_done(127, '')
-        self.spawn_args(argv, on_done)
+        self.spawn_args(argv, on_done, variables)
 
-    def spawn_args(self, argv, on_done=None):
+    def spawn_args(self, argv, on_done=None, variables=()):
         if self.environment is None:
             self.environment = dict(self.options.env, YAD_PID=str(self.pid))
             self.environment.pop('YAD_XID', None)
@@ -274,7 +275,7 @@ class Dialog:
         try:
             if here:
                 os.chdir(self.folder)
-            pid = os.posix_spawnp(argv[0], argv, self.environment, file_actions=actions,
+            pid = os.posix_spawnp(argv[0], argv, dict(self.environment, **dict(variables)), file_actions=actions,
                                   setsigdef=(signal.SIGPIPE, signal.SIGTTIN, signal.SIGTTOU))
         except OSError as error:
             warn(f'cannot run "{argv[0]}": {error.strerror}')
@@ -383,8 +384,19 @@ class Dialog:
             self.view.accept_drops(layout)
 
         root = Gtk.Box(orientation=VERTICAL, spacing=2)
-        root.pack_start(self.add_timeout(layout) if options.timeout > 0 else layout, True, True, 0)
-        if not options.no_buttons and options.plug == -1:
+        buttons = not options.no_buttons and options.plug == -1
+        if options.timeout > 0:
+            layout = self.add_timeout(layout)
+        if self.folder:
+            # In a pane, --borders only surrounds the content, so that the buttons line up with those of the main dialog.
+            # A dialog with its own window has the border around everything, like in yad.
+            border = max(options.borders, 0)
+            layout.set_margin_start(border)
+            layout.set_margin_end(border)
+            layout.set_margin_top(border)
+            layout.set_margin_bottom(0 if buttons else border)
+        root.pack_start(layout, True, True, 0)
+        if buttons:
             root.pack_start(self.add_buttons(), False, False, 0)
         root.show_all()
         return root

@@ -37,6 +37,7 @@ Any yad command becomes a part of the window if `--pane=NAME` is added. It behav
 
 - It reads standard input, prints to standard output, and returns the number of the button.
 - If another dialog opens in the same pane, the old one is replaced, and exits with code 252. It does not print anything.
+- When moving through a list quickly, the `--select-action` of several rows runs at the same time. If the command of an older row is slow, its dialog does not replace that of a newer row: it exits with code 252 right away. So a script should do nothing after code 252.
 - If the window closes, all dialogs in it exit with code 252.
 - It can be ended with a signal: `kill -USR1` for OK, `kill -USR2` for Cancel, or a plain `kill`.
 - `--entry`, `--form`, `--scale` and `--file` take the keyboard when they open, so that you can type right away. Add `--no-focus` to prevent that. All others leave it where it is, so you can keep browsing a list with the arrow keys.
@@ -75,3 +76,6 @@ rm "$pipe"
 
 - Options for the window itself, like `--title`, `--geometry` and `--on-top`, have no effect for a dialog in a pane.
 - `--notification`, `--print`, `--about` and dialogs that contain other dialogs always get a window of their own.
+- Images are not scaled, so a pane is at least as wide as the `--image` in it.
+- `--borders` only surrounds the content and not the buttons, so that they line up with those of the main dialog.
+- `--close-pane` empties a pane, but does not close the window. To do that from a button, in a pane or not, send a signal to the process that has started the command: `--button="Quit:bash -c 'kill -USR2 \$PPID'"`

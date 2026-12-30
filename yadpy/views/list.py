@@ -82,6 +82,7 @@ class ListView(View):
                 self.set_row(self.add_row(), words[start:start + self.count])
         selection = view.get_selection()
         self.select_handler = 0
+        self.selections = 0         # how many times the --select-action has been started
         if options.listen or not options.extra:
             dialog.read_input(self.read_lines, early=True)
         view.set_model(self.store)
@@ -401,16 +402,17 @@ class ListView(View):
 
     # --- events ---
 
-    def run_action(self, action, row, on_done=None):
+    def run_action(self, action, row, on_done=None, variables=()):
         from ..commands import insert
         words = ' ' + self.row_words(row)
         command = insert(action, words) if '%s' in action else action + ' ' + words
-        self.dialog.spawn(command, on_done)
+        self.dialog.spawn(command, on_done, variables)
 
     def selected(self, selection):
         found, _, row = selection.get_selected()
         if found:
-            self.run_action(self.options.select_action, row)
+            self.selections += 1  # tells panes which command is the newest, see Pane.outdated()
+            self.run_action(self.options.select_action, row, variables={'YAD_SELECTION': f'{self.dialog.pid}:{self.selections}'})
 
     def activated(self, _, path, column):
         found, row = self.store.get_iter(path)

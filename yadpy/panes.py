@@ -20,6 +20,7 @@ class Pane:
         self.host = host
         self.dialog = None
         self.client = None
+        self.newest = {}  # process ID of a list -> number of its latest selection that has used this pane
         self.on_change = lambda: None
         self.content = Gtk.Box(orientation=VERTICAL, name='yad-pane', visible=True, border_width=border)
         self.placeholder = Gtk.Label(name='yad-pane-text', wrap=True, justify=Gtk.Justification.CENTER, visible=True)
@@ -38,10 +39,21 @@ class Pane:
             old.destroy()
         self.on_change()
 
+    def outdated(self, selection):
+        """Whether a command comes from a row that was selected before the one that this pane shows.
+
+        Moving through a list quickly starts a --select-action for each row, all at the same time. A slow one could finish last."""
+        source, _, number = selection.partition(':')
+        if not number.isdigit():
+            return False  # not started by a --select-action
+        if int(number) < self.newest.get(source, 0):
+            return True
+        self.newest[source] = int(number)
+        return False
+
     def open(self, dialog, client):
         """Show a dialog, and end the previous one. The old one stays visible until the new one is ready."""
         widget = dialog.build()
-        widget.set_border_width(max(dialog.options.borders, 0))
         old, self.dialog, self.client = self.dialog, dialog, client
         self.show(widget)
         if old:
@@ -108,10 +120,13 @@ class Client:
         pane = self.server.panes.get(name.removeprefix('\x01'))
         if pane is None or len(self.fds) != 3:
             return self.reply('nopane')
+        outdated = pane.outdated(env.get('YAD_SELECTION', ''))
         if name[0] == '\x01':
-            if pane.dialog:
+            if pane.dialog and not outdated:
                 pane.dialog.close(ESC)
             return self.reply('exit 0')
+        if outdated:  # as if it had been shown and replaced already
+            return self.reply(f'exit {ESC}')
         try:
             options = parse(args, env)
         except OptionError as error:  # cannot happen, the client has checked them

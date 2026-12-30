@@ -330,6 +330,56 @@ def test_man_page(_):
         assert sorted(described) == sorted(types), set(described) ^ set(types)
 
 
+def test_slow_select_action(session):
+    """When moving through a list quickly, a slow command of an older row must not replace the details of the newest one."""
+    del session.env['YAD_HOST']
+    script, log = f'{session.folder}/details', f'{session.folder}/log'
+    with open(script, 'w', encoding='utf-8') as file:
+        file.write(f'[ "$1" = 2 ] && sleep 1.5\n[ "$1" = 4 ] && sleep 1 && "{NEW}" --close-pane=side\n'
+                   f'[ "$1" = 4 ] || "{NEW}" --pane=side --entry --no-focus --entry-text="$1" --button=Again:4 --response=4\n'
+                   f'echo "$1 $?" >> "{log}"\n'
+                   f'[ "$1" = 3 ] && "{NEW}" --pane=side --text=again; echo "$1 $?" >> "{log}"\n')
+
+    def results():
+        with open(log, encoding='utf-8') as file:
+            return file.read().split('\n')[:-1]
+    host = session.start('--list', '--column=a', '--add-pane=side:right:300', f'--select-action=bash "{script}" %s', data='1\n2\n3\n4\n5\n')
+    window = session.window(host)
+    session.key(window, 'Home', 'Down', 'Down')
+    wait(lambda: '2 252' in results())
+    assert '3 252' not in results(), ('the newest one was replaced', results())
+    # the pane cannot be emptied by an older command either
+    session.key(window, 'Down', 'Down')
+    wait(lambda: '4 0' in results())
+    time.sleep(0.5)
+    assert '3 252' in results() and '5 252' not in results(), results()
+    host.send_signal(CANCEL)
+    finish(host)
+    wait(lambda: '5 252' in results())
+
+
+def test_selection_continues(session):
+    """The command of the newest row can open one dialog after the other."""
+    del session.env['YAD_HOST']
+    command = f'bash -c \'"{NEW}" --pane=side --entry --timeout=1; "{NEW}" --pane=side --entry --timeout=1; echo $?\''
+    host = session.start('--list', '--column=a', '--add-pane=side:right:300', '--select-action=' + command, data='1\n2\n')
+    session.key(session.window(host), 'Home')
+    time.sleep(4)
+    host.send_signal(CANCEL)
+    assert finish(host) == (1, '70\n')
+
+
+def test_pane_borders(session):
+    """--borders does not move the buttons of a dialog in a pane away from the edge."""
+    host = session.start('--text=host', '--width=200', '--height=200', '--no-buttons', '--add-pane=side:right:300')
+    window = session.window(host)
+    client = session.pane('--text=x', '--borders=40', '--button=OK:4')
+    size = dict(line.split('=') for line in session.display.xdotool('getwindowgeometry', '--shell', window) if '=' in line)
+    session.display.xdotool('mousemove', '--window', window, str(int(size['WIDTH']) - 15), str(int(size['HEIGHT']) - 15))
+    session.display.xdotool('click', '1')
+    assert finish(client)[0] == 4
+
+
 def test_pane_size(session):
     """A pane gets the size that was asked for, in addition to the main dialog, also if that one has no --width."""
     args = '--list', '--column=Item', 'one', 'two'
