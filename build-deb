@@ -1,0 +1,96 @@
+#!/bin/bash
+#build yad-py.deb. It works on all CPU architectures, and can be installed next to the original yad.
+#Usage: ./build-deb [output folder]
+#The version comes from yadpy/__init__.py. Set $MAINTAINER to change the contact address in the package.
+
+error() { #red text and exit 1
+  echo -e "\e[91m$1\e[0m" 1>&2
+  exit 1
+}
+
+cd "$(dirname "$(readlink -f "$0")")" || error "Failed to enter the folder of this script"
+output="$(realpath "${1:-.}")/yad-py.deb"
+maintainer="${MAINTAINER:-Botspot <Botspot@users.noreply.github.com>}"
+version="$(sed -n "s/^VERSION = '\(.*\)'$/\1/p" yadpy/__init__.py)"
+
+[[ "$version" =~ ^[0-9][0-9A-Za-z.+~]*$ ]] || error "No usable version was found in yadpy/__init__.py: '$version'"
+command -v dpkg-deb >/dev/null || error "dpkg-deb is needed to build a package"
+
+umask 022
+root="$(mktemp -d)" || error "Failed to create a temporary folder"
+trap 'rm -rf "$root"' EXIT
+set -e
+trap 'error "Building the package failed at line $LINENO"' ERR
+
+#files. __pycache__ is left out: it depends on the python version, so it is created during installation
+lib="$root/usr/lib/yad-py"
+doc="$root/usr/share/doc/yad-py"
+mkdir -p "$lib/bin" "$root/usr/bin" "$doc" "$root/usr/share/python3/runtime.d" "$root/DEBIAN"
+install -m 755 bin/yad "$lib/bin/yad"
+ln -s ../lib/yad-py/bin/yad "$root/usr/bin/yad-py"
+while IFS= read -r -d '' file ;do
+  install -D -m 644 "$file" "$lib/$file"
+done < <(find yadpy -name '*.py' -print0)
+install -D -m 755 -t "$lib/examples" examples/*
+install -m 644 README.md docs/*.md "$doc"
+
+cat > "$doc/copyright" <<EOF
+Format: https://www.debian.org/doc/packaging-manuals/copyright-format/1.0/
+Upstream-Name: yad-py
+Source: https://github.com/Botspot/yad-py
+
+Files: *
+Copyright: Botspot
+License: GPL-3
+ On Debian systems, the full text of the GNU General Public License
+ version 3 can be found in the file /usr/share/common-licenses/GPL-3.
+EOF
+
+#compile when installing, and again when the system gets a new python version. Without this, every start would be slower
+cat > "$root/DEBIAN/postinst" <<'EOF'
+#!/bin/sh
+set -e
+if [ "$1" = configure ]; then
+  py3compile -p yad-py /usr/lib/yad-py
+fi
+EOF
+cat > "$root/DEBIAN/prerm" <<'EOF'
+#!/bin/sh
+set -e
+py3clean -p yad-py /usr/lib/yad-py
+EOF
+cat > "$root/usr/share/python3/runtime.d/yad-py.rtupdate" <<'EOF'
+#!/bin/sh
+set -e
+if [ "$1" = rtupdate ]; then
+  py3clean -p yad-py /usr/lib/yad-py
+  py3compile -p yad-py /usr/lib/yad-py
+fi
+EOF
+chmod 755 "$root/DEBIAN/postinst" "$root/DEBIAN/prerm" "$root/usr/share/python3/runtime.d/yad-py.rtupdate"
+
+cat > "$root/DEBIAN/control" <<EOF
+Package: yad-py
+Version: $version
+Architecture: all
+Maintainer: $maintainer
+Installed-Size: $(du -sk --apparent-size "$root/usr" | cut -f1)
+Depends: python3 (>= 3.9), python3-gi, gir1.2-gtk-3.0
+Section: utils
+Priority: optional
+Homepage: https://github.com/Botspot/yad-py
+Description: drop-in replacement for yad, with panes
+ Shows dialogs from shell scripts, with the same options, output and exit
+ codes as yad (Yet Another Dialog). In addition, several dialogs can share one
+ window.
+ .
+ This package does not replace the yad command. To use it, run yad-py, or add
+ /usr/lib/yad-py/bin to the beginning of PATH in a script.
+EOF
+
+(cd "$root" && find usr -type f -print0 | sort -z | xargs -0 md5sum) > "$root/DEBIAN/md5sums"
+chmod 755 "$root" #mktemp makes it private
+dpkg-deb --root-owner-group -Zxz --build "$root" "$output" >/dev/null #xz, as older versions of dpkg cannot read zstd
+
+echo "Created $output (version $version)
+Install it with: sudo apt install $output"

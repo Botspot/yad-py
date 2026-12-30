@@ -8,7 +8,24 @@ A drop-in replacement for [yad](https://github.com/v1cont/yad), written in Pytho
 - **Fewer surprises**: `&` in text, links with `://` inside, needlessly tall windows, and [many more](docs/QUIRKS.md).
 - **Quick with real data**: long lists are ready sooner than in yad.
 
-## Try it
+## Install
+
+One package works on all CPU architectures. It needs Debian 11, Ubuntu 22.04 or newer, or something based on them.
+
+```bash
+wget https://github.com/Botspot/yad-py/releases/latest/download/yad-py.deb
+sudo apt install ./yad-py.deb
+```
+
+It does not replace the original yad. Run `yad-py`, or add this line to the beginning of a script to use it for all `yad` commands in there:
+
+```bash
+[ -d /usr/lib/yad-py/bin ] && PATH="/usr/lib/yad-py/bin:$PATH"
+```
+
+`./build-deb` creates the package.
+
+## Try it without installing
 
 It runs from its folder. Python 3 with PyGObject and GTK 3 is needed, which Raspberry Pi OS already has (`python3-gi`, `gir1.2-gtk-3.0`).
 
