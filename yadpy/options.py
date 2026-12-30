@@ -297,7 +297,7 @@ DEFAULTS = dict(
 
 SETTINGS = dict(show_remain=False, combo_always_editable=False, open_command="xdg-open '%s'", ignore_unknown_options=True)
 
-FIELD_TYPES = ('H', 'RO', 'NUM', 'CHK', 'CB', 'CBE', 'CE', 'FL', 'SFL', 'DIR', 'CDIR', 'FN', 'CLR', 'MFL', 'MDIR', 'DT', 'SCL',
+FIELD_TYPES = ('H', 'RO', 'NUM', 'CHK', 'CB', 'CBE', 'CBL', 'CBEL', 'CE', 'FL', 'SFL', 'DIR', 'CDIR', 'FN', 'CLR', 'MFL', 'MDIR', 'DT', 'SCL',
                'BTN', 'FBTN', 'LBL', 'TXT')
 COLUMN_TYPES = ('NUM', 'CHK', 'RD', 'FLT', 'IMG', 'HD', 'BAR', 'SZ', 'TEXT')
 
@@ -373,9 +373,32 @@ def strcompress(text):
 
 
 def split_type(value):
-    """Split "LABEL:TYPE" at the last colon. The type is '' if there is none."""
-    name, colon, kind = value.rpartition(':')
-    return (name, kind) if colon and kind else (value, '')
+    """Split "LABEL:TYPE" at the last colon without a backslash. The type is '' if there is none."""
+    *name, kind = split_escaped(value, ':')
+    return (':'.join(name), kind) if name and kind else (':'.join(name + [kind]), '')
+
+
+def split_escaped(text, separators, limit=0):
+    """Split at any of the separators, into at most limit parts. A separator after a backslash is part of the text.
+
+    Other backslash sequences stay as they are, for strcompress().
+    """
+    if len(separators) == 1 and ('\\' not in text or STRICT):
+        return text.split(separators[0], limit - 1)
+    parts, pos = [''], 0
+    while pos < len(text):
+        escaped = text[pos] == '\\' and not STRICT
+        found = next((item for item in separators if text.startswith(item, pos + escaped)), '')
+        if found and escaped:
+            parts[-1] += found
+            pos += 1 + len(found)
+        elif found and len(parts) != limit:
+            parts.append('')
+            pos += len(found)
+        else:
+            parts[-1] += text[pos:pos + 1 + escaped]
+            pos += 1 + escaped
+    return parts
 
 
 class Options:
@@ -438,9 +461,8 @@ class Options:
             if kind.upper() in FIELD_TYPES:
                 kind = kind.upper()
             else:
-                # "--field=Note: be careful" is a label with a colon in it, not a field with the type " be careful"
-                if kind and not STRICT and not (kind.isalpha() and kind.isupper()):
-                    label = value
+                if kind and not STRICT:
+                    warn(f'Unknown field type: {kind} (write \\: for a colon in the label)')
                 kind = ''
             self.add('fields', (label, kind))
         elif name == 'column':

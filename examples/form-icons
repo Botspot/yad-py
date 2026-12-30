@@ -1,0 +1,73 @@
+#!/bin/bash
+#every place in a form that can have an icon or a tooltip. Hover over everything, and open the drop-down lists.
+#Animated pictures (GIF and APNG) work in all of these places too.
+#The original yad only supports this for buttons, and without animations, so this needs yad-py.
+
+cd "$(dirname "$(readlink -f "$0")")" || exit 1 #to find spinner.png (an APNG) and pulse.gif
+yad="$PWD/../bin/yad"
+[ -x "$yad" ] || yad=yad-py
+
+fields=()
+values=()
+names=()
+add() { #$1 is the field: LABEL!ICON!TOOLTIP:TYPE, $2 is its value
+  fields+=(--field="$1")
+  values+=("$2")
+  names+=("${1%%!*} (${1##*:})")
+}
+
+#CBL and CBEL: one LABEL!ICON!TOOLTIP per line. ^ marks the selected one
+apps="Files!folder!Tooltip of the first item
+^Terminal!utilities-terminal!Tooltips can have <b>markup</b>
+Browser!web-browser!The closed list shows the tooltip of the chosen item
+Loading...!spinner.png!An animated APNG file. Choose it to see it in the closed list
+Recording!pulse.gif!An animated GIF file
+Only an icon!printer
+Only a tooltip!!This item has no icon
+Just text
+Wow\!!dialog-warning!A backslash makes the ! a normal character"
+
+#--- left column: 12 fields ---
+add 'Text!user-info!Text entry, without a type' 'hello'
+names[0]='Text (no type)'
+add 'Hidden!dialog-password!Hidden text:H' 'secret'
+add 'Read-only!changes-prevent!Tooltips also work on fields that are turned off:RO' 'can not be changed'
+add 'Number!accessories-calculator!From 1 to 60:NUM' '5!1..60'
+add 'Slider!audio-volume-high!From 0 to 100:SCL' '40'
+add 'Date!x-office-calendar!Click the calendar on the right to choose a date:DT' ''
+add 'Font!preferences-desktop-font!Choose a font:FN' 'Sans 12'
+add 'Color!applications-graphics!Choose a color:CLR' '#3584e4'
+add 'Animated checkbox!pulse.gif!An animated GIF file. The icon is between the box and the text:CHK' TRUE
+add 'Several lines!accessories-text-editor!The icon and label are above the text:TXT' 'one\ntwo'
+add 'A label that is long enough to wrap onto a second line, with an animated icon beside it and a tooltip.!spinner.png!Tooltip of the label:LBL' ''
+add 'Note\: this label has no icon\!!!Only a tooltip. The colon and exclamation mark are written with a backslash:LBL' ''
+
+#--- right column: 12 fields ---
+add 'Plain list!view-refresh!Icon and tooltip on the label only. The items are plain text:CB' 'one!^two!with \! in it'
+add 'Plain editable!accessories-character-map!The same, but you can type:CBE' 'one!^two!three'
+add 'Icon list!computer!Shown for items without their own tooltip:CBL' "$apps"
+add 'Icon editable!utilities-terminal!Type something else, and the icon disappears:CBEL' "$apps"
+add 'Animated label!spinner.png!Type the letter D:CE' 'Debian!Devuan!Fedora'
+add 'File!text-x-generic!Choose a file:FL' /etc/hostname
+add 'Folder!folder!Choose a folder:DIR' /usr/share
+add 'Save as!document-save!Choose a name for a file:SFL' "$HOME/new-file"
+add 'New folder!folder-new!Choose or create a folder:CDIR' "$HOME"
+add 'Several files!edit-copy!Choose several files:MFL' ''
+#an @ button can change icons and tooltips while the form is open. Values are a single line, so \n separates the items.
+#11 is the number of the long label, and 15 is the icon list
+add 'Change the label and icon list!view-refresh!The tooltip appears on the whole button:FBTN' \
+  "@printf '%%s\n' '11:<b>This label was changed\!</b>!emblem-important!So was its tooltip' '15:New item!camera-photo!New tooltip\n^Animated!pulse.gif!Selected'"
+add 'Animated flat button!pulse.gif!Prints something to the terminal:BTN' "bash -c 'echo The flat button was clicked >&2'" #what a command prints to stdout would be mixed with the values
+
+output="$("$yad" --form --title='Icons and tooltips in forms' --window-icon=folder --center --columns=2 --width=900 --borders=10 \
+  --separator='\n' "${fields[@]}" "${values[@]}" \
+  --button='Animated button!spinner.png!Prints to the terminal, and the window stays open:bash -c "echo The animated button was clicked >&2"' \
+  --button='Cancel!gtk-cancel!Print nothing:1' --button='Print the values!gtk-ok!Icons and tooltips are never part of the output:0')" || exit
+
+readarray -t output <<<"$output"
+for i in "${!names[@]}"; do
+  case "${names[i]}" in
+    *BTN\)|*LBL\)) ;; #always empty
+    *) printf '%-24s %s\n' "${names[i]}" "${output[i]}" ;;
+  esac
+done

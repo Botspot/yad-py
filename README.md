@@ -4,6 +4,7 @@ A drop-in replacement for [yad](https://github.com/v1cont/yad), written in Pytho
 
 - **Same options, output and exit codes** as yad 0.40.0, checked by running both side by side.
 - **Panes**: a list on the left and details on the right, in one real Wayland window, from plain bash. See [docs/PANES.md](docs/PANES.md).
+- **Icons and tooltips in forms**: every field label can be `LABEL!ICON!TOOLTIP`, and so can the items of drop-down lists (types `CBL` and `CBEL`).
 - **Tray icons that show up**: `--notification` works in the panels of current desktops, including Raspberry Pi OS.
 - **Fewer surprises**: `&` in text, links with `://` inside, needlessly tall windows, and [many more](docs/QUIRKS.md).
 - **Quick with real data**: long lists are ready sooner than in yad.
@@ -57,6 +58,7 @@ yad --pane=details --text-info --button=Install:0 --button=Uninstall:2
 It opens inside the window, replaces what was there, and still returns its result to bash.
 
 - `examples/dual-pane` shows the installed applications, and their details.
+- `examples/form-icons` shows every place in a form that can have an icon or a tooltip, some of them animated.
 - `examples/pi-apps-dual-pane` is a proof of concept of Pi-Apps as a single window. It uses your copy of Pi-Apps without modifying it, and only pretends to install apps unless `POC_REAL_ACTIONS=yes` is set.
 
 ## Speed

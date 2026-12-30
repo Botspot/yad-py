@@ -7,6 +7,7 @@ To get most of the old behavior back, for example to find out if one of these ch
 ## Text and markup
 
 - **`&` and `<` make text disappear.** `--text='Rock & Roll'` gave an empty label and a warning, because `&` is special in markup. The same happened to tooltips, field labels and list cells. yad-py only treats something as markup if it is valid, and shows everything else literally: `<b>R&D</b> for <me@example.com>` just works. Text that is escaped correctly (`&amp;`) looks the same as before.
+- **Tooltips of buttons only appear above the text and icon** †, and not on the rest of the button. This is most noticeable on wide `BTN` and `FBTN` fields. Now the whole button shows them.
 - **Links in `--text-info --show-uri` stop too early.** yad's pattern does not know the characters `: ? = ~ + , @ ( )` and others, so `https://web.archive.org/web/2024/https://example.com/` was cut off at the second `://`. yad-py takes everything up to the next space or quote, then leaves out punctuation that belongs to the sentence around the link.
 - **Minimum height** †. yad calculates the height of a window as if its text was wrapped at the *narrowest possible* width. Three sentences in a 500 pixel wide window made it 310 pixels tall instead of 139, mostly empty, and it could not be made smaller. Workarounds like extra buttons, a very wide 1 pixel tall image, or `--text-info` instead of `--text` are not necessary anymore.
 - **`--fixed` ignores `--width`** † if the text is long: the window became as wide as the screen.
@@ -29,7 +30,9 @@ To get most of the old behavior back, for example to find out if one of these ch
 
 - **`@command` buttons freeze the window** † until the command is done, and so do `@` actions of lists and icons of entries. After a few seconds, the desktop says that the window is not responding and offers to kill it. This happens on Wayland, and also on X11 or XWayland if the window manager checks for it, as KDE does. BVM is affected while a virtual machine starts. Clicks during that time are not lost either: yad runs them all afterwards, also those on other buttons. In yad-py, the form is greyed out while the command runs, and clicks on it are discarded. yad-py keeps reacting while the command runs.
 - **`%` in commands disappears.** `date +%s` in a button became `date +`. Only `%` followed by the number of an existing field is replaced now. `%%` is still a plain `%`.
-- **A colon in a label is taken for a field type.** `--field='Note: be careful'` lost half of its label. Only capital letters at the end count as a type now.
+- **There is no way to write `:` or `!` in a label.** `--field='Note: be careful'` loses half of its label, because everything after the last colon is taken for a type, and `!` separates the parts of button labels and the items of lists. In yad-py, a backslash makes them normal characters: `--field='Note\: be careful\!'`. This works in all labels, in the commands of `--button`, and in the items of `CB`, `CBE` and `CE` fields. An unknown field type prints a warning.
+- **Only buttons can have an icon and a tooltip.** Now the label of every field can be `LABEL!ICON!TOOLTIP`. So a label with a `!` in it, which yad shows as it is, needs a backslash: `--field='Done\!:CHK'`.
+- **The items of drop-down lists can not have icons.** The new types `CBL` and `CBEL` have one `LABEL!ICON!TOOLTIP` per line.
 - Labels (`LBL`) can not be changed by the output of an `@` button. Now they can.
 - Numbers (`NUM`) without a range silently stop at 65525.
 - `(null)` is printed for a `CB` without selection. Now it is empty.
@@ -37,6 +40,8 @@ To get most of the old behavior back, for example to find out if one of these ch
 
 ## Other dialogs
 
+- **Animated pictures only move in `--picture`** †, and only GIF files. `--image` and the icons of buttons and tabs show the first frame. Now they are played there too, and in form fields, `--list` and `--icons`, and APNG files work everywhere that GIF files do. `--picture` also ignored `--size=fit` for them.
+- **The right click menu of `--picture` does not open** †, at least with GTK 3.24, because yad does not ask GTK for mouse clicks in that place.
 - **`--text-info` gets slower with every line** † if `--show-uri` is used, because all of the text is searched again each time. 200 lines with links took about 2 seconds, and 400 lines took 10. yad-py needs 0.3 seconds for both.
 - `--text-info --tail` jumps back to the end when you have scrolled up to read something. Now it only follows while you are at the end.
 - `--notebook` and `--paned` need X11 †, leave shared memory behind when they are killed, and wait forever if one tab is missing. yad-py passes the dialogs through a socket, so they also work on Wayland.

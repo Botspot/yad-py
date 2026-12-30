@@ -32,6 +32,7 @@ while IFS= read -r -d '' file ;do
   install -D -m 644 "$file" "$lib/$file"
 done < <(find yadpy -name '*.py' -print0)
 install -D -m 755 -t "$lib/examples" examples/*
+chmod 644 "$lib"/examples/*.png "$lib"/examples/*.gif
 install -m 644 README.md docs/*.md "$doc"
 mkdir -p "$root/usr/share/man/man1"
 gzip -9n < docs/yad-py.1 > "$root/usr/share/man/man1/yad-py.1.gz"

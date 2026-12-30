@@ -11,7 +11,7 @@ import stat
 import time
 
 from .gtk import GdkPixbuf, GLib, Gtk, Pango
-from .options import STRICT, strcompress, warn
+from .options import STRICT, split_escaped, strcompress, warn
 
 OK, CANCEL, TIMEOUT, ESC = 0, 1, 70, 252
 
@@ -116,6 +116,8 @@ class Dialog:
         self.code = None
         self.sources = []               # GLib timers and watches to stop when the dialog closes
         self.pixbufs = {}
+        self.animations = {}
+        self.playing = {}               # Gtk.Image: function that stops its animation
         self.environment = None
         self.view = None
 
@@ -157,6 +159,33 @@ class Dialog:
         self.pixbufs[key] = pixbuf
         return pixbuf
 
+    def animation(self, name):
+        """Returns the Animation in a file, or None. It is the same one for all places that show this file."""
+        if name not in self.animations:
+            from .animation import load
+            self.animations[name] = load(self.path(name))
+        return self.animations[name]
+
+    def set_image(self, image, name, big=False):
+        """Show a picture or icon in a Gtk.Image, and play it if it is animated."""
+        if image in self.playing:
+            self.playing.pop(image)()
+        animation = self.animation(name) if name else None
+        if animation:
+            self.playing[image] = animation.attach(image, image.set_from_pixbuf)
+        else:
+            image.set_from_pixbuf(self.pixbuf(name, big) if name else None)
+
+    def animated_cells(self, *args):
+        """See animation.Cells."""
+        from .animation import Cells
+        return Cells(self, *args)
+
+    def new_image(self, name, big=False):
+        image = Gtk.Image()
+        self.set_image(image, name, big)
+        return image
+
     def icon(self, name, big):
         try:
             return self.window.icon_theme(self.options).load_icon(name, 48 if big else 16, Gtk.IconLookupFlags.GENERIC_FALLBACK)
@@ -173,23 +202,30 @@ class Dialog:
     def set_tooltip(self, widget, text):
         (widget.set_tooltip_text if self.options.no_markup else lambda t: widget.set_tooltip_markup(fix_markup(t)))(text)
 
-    def button_content(self, text, border=2):
+    def split_label(self, text, separator=None):
+        """Returns the parts of LABEL!ICON!TOOLTIP, which are '' if they are missing."""
+        return (split_escaped(text, separator or self.options.item_separator, 3) + ['', ''])[:3]
+
+    def label_button(self, button, text):
+        """Fill a button from LABEL!ICON!TOOLTIP. yad only shows the tooltip above the text and icon, not on the rest of the button."""
+        button.add(self.button_content(text, tooltip_widget=button))
+
+    def button_content(self, text, border=2, tooltip_widget=None):
         """Contents of a button or tab, from LABEL!ICON!TOOLTIP."""
         box = Gtk.Box(orientation=HORIZONTAL, border_width=border, halign=Gtk.Align.CENTER, valign=Gtk.Align.CENTER)
-        parts = split_any(text, self.options.item_separator, 3) + ['', '']
-        label, icon, tooltip = parts[:3]
+        label, icon, tooltip = self.split_label(text)
         if label.startswith('gtk-'):
             found, item = Gtk.stock_lookup(label)
             if found:
                 label, icon = item.label, label
         if icon:
-            box.pack_start(Gtk.Image.new_from_pixbuf(self.pixbuf(icon)), False, False, 1)
+            box.pack_start(self.new_image(icon), False, False, 1)
         if label:
             widget = Gtk.Label()
             self.set_text(widget, label, True)
             box.pack_start(widget, False, False, 1)
         if tooltip:
-            self.set_tooltip(box, tooltip)
+            self.set_tooltip(tooltip_widget or box, tooltip)
         box.show_all()
         return box
 
@@ -338,7 +374,7 @@ class Dialog:
             self.load_rest()
         image = label = main = None
         if options.image:
-            image = Gtk.Image.new_from_pixbuf(self.pixbuf(options.image, True))
+            image = self.new_image(options.image, True)
             image.set_name('yad-dialog-image')
             image.set_valign(Gtk.Align.START)
         if options.text is not None and not (options.dialog == 'dnd' and options.tooltip):
@@ -408,7 +444,7 @@ class Dialog:
         if options.buttons:
             for label, code, command in options.buttons:
                 button = Gtk.Button()
-                button.add(self.button_content(label))
+                self.label_button(button, label)
                 if command:
                     button.connect('clicked', lambda _, command=command: self.spawn(command))
                 else:
@@ -495,19 +531,6 @@ class Dialog:
         if options.auto_kill and options.dialog in ('progress', 'multi_progress') and self.code != OK:
             return signal.SIGHUP
         return 0
-
-
-def split_any(text, separators, limit):
-    """Split at any of the characters in separators, at most limit parts."""
-    if len(separators) == 1:
-        return text.split(separators, limit - 1)
-    parts = ['']
-    for char in text:
-        if char in separators and len(parts) < limit:
-            parts.append('')
-        else:
-            parts[-1] += char
-    return parts
 
 
 class View:

@@ -6,14 +6,18 @@ Usage: tests/features.py [text...]     only run tests whose name contains one of
 Runs on private X servers, like compare.py. Each test is a function that gets a Session.
 """
 import concurrent.futures
+import fcntl
 import inspect
 import json
 import os
 import signal
+import struct
 import subprocess
 import sys
 import tempfile
+import termios
 import time
+import zlib
 
 from compare import CANCEL, NEW, OK, Display
 
@@ -39,7 +43,12 @@ class Session:
 
     def window(self, process):
         """Wait for the window of a process."""
-        found = wait(lambda: self.display.xdotool('search', '--all', '--onlyvisible', '--pid', str(process.pid), '--class', ''))
+        def visible():
+            ended = process.poll() is not None
+            windows = self.display.xdotool('search', '--all', '--onlyvisible', '--pid', str(process.pid), '--class', '')
+            assert windows or not ended, 'it ended without showing a window'
+            return windows
+        found = wait(visible)
         time.sleep(0.15)
         return found[0]
 
@@ -77,6 +86,11 @@ def wait(function, seconds=60):
             return result
         assert time.monotonic() < end, 'waited too long'
         time.sleep(0.02)
+
+
+def unread(process):
+    """Returns how many bytes of its standard input the process has not read yet."""
+    return int.from_bytes(fcntl.ioctl(process.stdin, termios.FIONREAD, bytes(4)), sys.byteorder)
 
 
 def finish(process):
@@ -339,6 +353,8 @@ def test_slow_select_action(session):
                    f'[ "$1" = 4 ] || "{NEW}" --pane=side --entry --no-focus --entry-text="$1" --button=Again:4 --response=4\n'
                    f'echo "$1 $?" >> "{log}"\n'
                    f'[ "$1" = 3 ] && "{NEW}" --pane=side --text=again; echo "$1 $?" >> "{log}"\n')
+    with open(log, 'w', encoding='utf-8'):
+        pass  # on a busy computer, it would be read before the first command has written to it
 
     def results():
         with open(log, encoding='utf-8') as file:
@@ -394,6 +410,7 @@ def test_pane_large_output(session):
     text = 'line of text\n' * 20000
     session.host()
     client = session.pane('--text-info', '--editable', data=text)
+    wait(lambda: not unread(client))
     time.sleep(0.4)
     client.send_signal(OK)
     assert finish(client) == (0, text)
@@ -449,7 +466,7 @@ def test_empty_cells(session):
 
 
 def test_quotes_in_actions(session):
-    process = session.start('--list', '--column=a', '--select-action=bash -c "printf \'<%b>\' %s"', '--no-buttons', '--timeout=1',
+    process = session.start('--list', '--column=a', '--select-action=bash -c "printf \'<%b>\' %s"', '--no-buttons', '--timeout=4',
                             data='a "quoted" $HOME `id` \\ it\'s\n')
     session.key(session.window(process), 'Home')
     assert finish(process) == (70, '<a "quoted" $HOME `id` \\ it\'s>')
@@ -464,11 +481,234 @@ def test_percent_in_commands(session):
     assert out.startswith('x') and ('_1970_' in out or '_1969_' in out), out
 
 
-def test_field_label_with_colon(session):
-    process = session.start('--form', '--field=Note: be careful', 'x')
+def test_escaped_separators(_):
+    """A backslash before : or ! makes it a normal character."""
+    from yadpy.options import split_escaped, split_type
+    assert split_type('Note\\: be careful') == ('Note: be careful', '')
+    assert split_type('A\\!B\\::CHK') == ('A\\!B:', 'CHK')
+    assert split_type('Open:xdg-open https\\://x') == ('Open', 'xdg-open https://x')
+    assert split_escaped('Stop\\!!icon!Really! Yes\\!', '!', 3) == ['Stop!', 'icon', 'Really! Yes!']
+    assert split_escaped('C:\\\\!icon', '!', 3) == ['C:\\\\', 'icon']
+    assert split_escaped('a\\nb!c', '!') == ['a\\nb', 'c']
+
+
+def test_escaped_items(session):
+    process = session.start('--form', '--field=Note\\: now:CB', '--field=b:CBE', '--field=c:CE', 'x!^Stop\\!!y', '^a\\!b!c', 'x!^d\\!')
     session.window(process)
     process.send_signal(OK)
-    assert finish(process) == (0, 'x|\n')
+    assert finish(process) == (0, 'Stop!|a!b|d!|\n')
+
+
+def test_line_combos(session):
+    """CBL and CBEL: one LABEL!ICON!TOOLTIP per line."""
+    items = 'one!folder!First\n^two\\!!!Second\n\nthree\n'
+    process = session.start('--form', '--field=a:CBL', '--field=b:CBEL', '--field=c:CBL', '--field=d:CBL', items, items, 'only!folder', '')
+    session.window(process)
+    process.send_signal(OK)
+    assert finish(process) == (0, 'two!|two!|only||\n')
+    process = session.start('--form', '--num-output', '--field=a:CBL', '--field=b:CBEL', data='x!folder\\n^y\\\\n\\nz\nk\\n^l!folder\n')
+    session.window(process)
+    time.sleep(0.3)
+    process.send_signal(OK)
+    assert finish(process) == (0, '2|l|\n')
+
+
+def test_icon_size(session):
+    """Image files are not scaled down, wherever a form shows them."""
+    picture = os.path.join(session.folder, 'big.ppm')
+    with open(picture, 'wb') as file:
+        file.write(b'P6 64 64 255\n' + b'\xc0\x20\x20' * 64 * 64)
+    for field, value in (('a:CBL', f'x!{picture}'), ('a:CBEL', f'x!{picture}'), (f'a!{picture}:CB', 'x'), (f'a!{picture}:BTN', 'true')):
+        process = session.start('--form', '--no-buttons', '--borders=0', f'--field={field}', value)
+        window = session.window(process)
+        height = int(session.display.xdotool('getwindowgeometry', '--shell', window)[4].split('=')[1])
+        assert height >= 64, (field, height)
+
+
+def write_apng(path, plays=0, size=64):
+    """Three frames: all red, green on the left half, and blue on the right half after the green was removed again."""
+    from yadpy.animation import SIGNATURE, chunk
+
+    def data(width, color):
+        return zlib.compress((b'\0' + bytes(color) * width) * size)
+    half = size // 2
+    with open(path, 'wb') as file:
+        file.write(SIGNATURE + chunk(b'IHDR', struct.pack('>2I5B', size, size, 8, 6, 0, 0, 0)) + chunk(b'acTL', struct.pack('>2I', 3, plays))
+                   + chunk(b'fcTL', struct.pack('>5I2H2B', 0, size, size, 0, 0, 1, 5, 0, 0)) + chunk(b'IDAT', data(size, (255, 0, 0, 255)))
+                   + chunk(b'fcTL', struct.pack('>5I2H2B', 1, half, size, 0, 0, 1, 5, 2, 1)) + chunk(b'fdAT', b'\0\0\0\2' + data(half, (0, 255, 0, 255)))
+                   + chunk(b'fcTL', struct.pack('>5I2H2B', 3, half, size, half, 0, 1, 5, 0, 1)) + chunk(b'fdAT', b'\0\0\0\4' + data(half, (0, 0, 255, 128)))
+                   + chunk(b'IEND', b''))
+    return path
+
+
+def test_apng_frames(session):
+    from yadpy.animation import load
+    animation = load(write_apng(f'{session.folder}/a.png', plays=2))
+    red, colors = (255, 0, 0, 255), []
+    while animation.due is not None:
+        pixels, stride = animation.pixbuf.get_pixels(), animation.pixbuf.get_rowstride()
+        colors.append((tuple(pixels[stride:stride + 4]), tuple(pixels[stride + 63 * 4:stride + 64 * 4])))
+        animation.advance()
+    assert colors[2][1][0] in (126, 127, 128) and colors[2][1][2] in (127, 128, 129), colors
+    assert colors == [(red, red), ((0, 255, 0, 255), red), (red, colors[2][1])] * 2, colors
+    with open(f'{session.folder}/a.png', 'rb') as file:
+        data = file.read()
+    for end in range(0, len(data), 7):  # a broken file must not raise anything
+        with open(f'{session.folder}/broken.png', 'wb') as file:
+            file.write(data[:end])
+        load(f'{session.folder}/broken.png')
+    assert load('/usr/share/pixmaps/debian-logo.png') is None and load(session.folder) is None and load('folder') is None
+
+
+def test_animations(session):
+    """APNG pictures move wherever a single picture is shown, and end when they should."""
+    file, once = write_apng(f'{session.folder}/a.png'), write_apng(f'{session.folder}/once.png', plays=1)
+
+    def pictures(*args):
+        process = session.start(*args)
+        window = session.window(process)
+        found = set()
+        for _ in range(12):
+            found.add(picture(session, window))
+            time.sleep(0.1)
+        last = picture(session, window)
+        time.sleep(0.3)
+        ended = last == picture(session, window)
+        process.send_signal(CANCEL)
+        assert finish(process)[0] == 1
+        return len(found), ended
+    for args in (('--picture', '--filename=' + file), ('--picture', '--size=fit', '--width=50', '--filename=' + file), ('--image=' + file,),
+                 (f'--button=a!{file}',), ('--form', f'--field=a!{file}:CB', 'x'), ('--form', f'--field=a!{file}:LBL', ''),
+                 ('--form', '--field=a:CBEL', f'x!{file}'), ('--form', '--field=a:CBL', f'x!{file}'),
+                 ('--list', '--column=a:IMG', '--column=b', file, 'x', 'folder', 'y')):
+        count, _ = pictures(*args)
+        assert count >= 2, (args, count)
+    assert pictures('--image=' + once)[1], 'it should only be played once'
+
+
+def test_animated_rows(session):
+    """An animation in a list continues while the list is rewritten, and only uses the CPU while it is visible."""
+    file = write_apng(f'{session.folder}/a.png')
+
+    def changes(window):
+        found = set()
+        for _ in range(8):
+            found.add(picture(session, window))
+            time.sleep(0.1)
+        return len(found) - 1
+    process = session.start('--list', '--height=300', '--column=a:IMG', '--column=b', data=f'{file}\nwait\n')
+    window = session.window(process)
+    for number in range(3):
+        process.stdin.write(f'\f\n{file}\nwait {number}\nfolder\ndone\n')
+        process.stdin.flush()
+        wait(lambda: not unread(process))
+        time.sleep(0.4)
+        assert changes(window), 'it does not move'
+    process.stdin.write('\f\nfolder\ndone\n' + 'folder\nx\n' * 50 + f'{file}\nlast\n')
+    process.stdin.flush()
+    wait(lambda: not unread(process))
+    time.sleep(1)
+    assert not changes(window), 'the animation should be outside of the visible part'
+    session.key(window, 'End')
+    time.sleep(0.5)
+    assert changes(window), 'it does not move after scrolling to it'
+    process.send_signal(CANCEL)
+    assert finish(process)[0] == 1
+
+    for option in ((), ('--compact',)):
+        process = session.start('--icons', '--listen', *option, data=f'a\nb\n{file}\ntrue\nfalse\n')
+        window = session.window(process)
+        time.sleep(0.3)
+        assert changes(window), ('--icons', option)
+        process.send_signal(CANCEL)
+        assert finish(process)[0] == 1
+
+
+def test_picture_menu(session):
+    process = session.start('--picture', '--filename=/usr/share/pixmaps/debian-logo.png', '--width=300', '--height=300')
+    window = session.window(process)
+
+    def windows():
+        return session.display.xdotool('search', '--all', '--onlyvisible', '--pid', str(process.pid), '--class', '')
+    count = len(windows())
+    session.display.xdotool('mousemove', '--window', window, '150', '100', 'click', '3')
+    wait(lambda: len(windows()) > count, 15)
+
+
+def test_newline_separator(session):
+    """With --item-separator='\\n', labels can still have several lines, and CBL items can have icons."""
+    process = session.start('--form', '--item-separator=\\n', '--field=One\nTwo!folder!tip:CBL', '--field=b:CB', '--field=c:MFL',
+                            'x!folder!tip\n^y!folder', 'Wow!\n^Stop!', '/a!b\n/c')
+    session.window(process)
+    process.send_signal(OK)
+    assert finish(process) == (0, 'y|Stop!|/a!b\n/c|\n')
+
+    def height(label):
+        process = session.start('--form', '--item-separator=\\n', f'--field={label}:LBL', '')
+        window = session.window(process)
+        return int(session.display.xdotool('getwindowgeometry', '--shell', window)[4].split('=')[1])
+    assert height('One\nTwo\nThree') > height('One') + 20, 'lines are missing'
+
+
+def test_line_combo_keyboard(session):
+    process = session.start('--form', '--field=a:CBL', '--field=b:FBTN', 'one!folder\ntwo\nthree',
+                            "@printf '1:four\\\\n^%%s now!folder!tip\\n' %1")
+    window = session.window(process)
+    session.key(window, 'space')
+    time.sleep(0.4)
+    session.display.xdotool('key', 'Down')
+    time.sleep(0.1)
+    session.display.xdotool('key', 'Return')
+    time.sleep(0.4)
+    session.key(window, 'Tab', 'space')
+    time.sleep(0.6)
+    process.send_signal(OK)
+    assert finish(process) == (0, 'two now||\n')  # the button has replaced the list, and selected what was chosen
+
+
+def test_field_labels(session):
+    """Every type of field takes LABEL!ICON!TOOLTIP, and the icon makes no difference for the result."""
+    from yadpy.options import FIELD_TYPES
+    kinds = ('', *FIELD_TYPES)
+    results = []
+    for extra in ('', '!folder!A <b>tip</b> & more'):
+        process = session.start('--form', '--columns=2', '--align=right', *(f'--field=Name{extra}:{kind}' for kind in kinds),
+                                *('@disabled@' if kind == 'RO' else '' for kind in kinds))
+        session.window(process)
+        process.send_signal(OK)
+        results.append(finish(process))
+    assert results[0][0] == 0 and results[0] == results[1], results
+
+
+def test_label_field_changes(session):
+    """The value of a LBL field replaces its text, icon and tooltip."""
+    process = session.start('--form', '--no-buttons', '--field=x:LBL', data='')
+    window = session.window(process)
+    plain = picture(session, window)
+    process.stdin.write('x!folder!tip\n')
+    process.stdin.flush()
+    time.sleep(0.4)
+    assert picture(session, window) != plain, 'the icon is missing'
+
+
+def test_button_tooltip_area(session):
+    """The tooltip belongs to the whole button. In yad, it only appears above the text and icon."""
+    process = session.start('--form', '--width=300', '--field=x!!tip:FBTN', '--field=x!!tip:BTN', '--button=x!!tip:0', '', '')
+    window = session.window(process)
+    height = int(session.display.xdotool('getwindowgeometry', '--shell', window)[4].split('=')[1])
+
+    def windows():
+        return len(session.display.xdotool('search', '--all', '--onlyvisible', '--pid', str(process.pid), '--class', ''))
+    for name, x, y in (('FBTN', 12, 18), ('BTN', 12, 55), ('--button', 290, height - 12)):
+        session.display.xdotool('mousemove', '--window', window, '150', str(height + 60))  # outside
+        wait(lambda: windows() == 1, 5)
+        session.display.xdotool('mousemove', '--window', window, str(x), str(y))
+        time.sleep(0.1)
+        session.display.xdotool('mousemove', '--window', window, str(x + 1), str(y))
+        try:
+            wait(lambda: windows() == 2, 5)
+        except AssertionError:
+            raise AssertionError(f'no tooltip at the edge of {name}') from None
 
 
 def test_slow_button_keeps_window_alive(session):
@@ -643,6 +883,7 @@ def test_rewritten_list_content(session):
             process.stdin.write('\f\n' + texts)
             process.stdin.flush()
             time.sleep(pause)
+            wait(lambda: not unread(process))
             process.send_signal(OK)
             assert finish(process) == (0, expected), (texts, pause)
     # it continues in the row where the new content ended
@@ -753,9 +994,11 @@ def main():
                 for process in session.processes:
                     process.kill()
                     try:
-                        messages.append(f'{process.args[1:3]}: {process.communicate()}')
+                        messages.append(f'{process.args[1:3]}: {process.communicate(timeout=5)}')
                     except ValueError:
                         pass
+                    except subprocess.TimeoutExpired:  # a command that it has started is still running, and has the same stdout
+                        messages.append(f'{process.args[1:3]}: its output is still open')
                 return name, '\n         '.join(messages)
             finally:
                 for process in session.processes:

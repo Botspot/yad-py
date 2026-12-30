@@ -210,6 +210,15 @@ or is the name of a GTK stock item such as
 .B gtk\-ok
 or
 .BR gtk\-close .
+To use
+.B !
+or
+.B :
+as a normal character, write
+.B \e!
+or
+.BR \e: .
+This also works in the labels of form fields, tabs, columns, bars and marks, and in the commands of buttons.
 .IP
 If
 .I ID
@@ -414,6 +423,18 @@ The default is
 Set the separator inside of values, such as the choices of a form field or the parts of a button label.
 The default is
 .BR ! .
+.IP
+With
+.BR \-\-item\-separator=\(aq\en\(aq ,
+values can contain any character except for a new line.
+The labels of form fields and the items of
+.B CBL
+and
+.B CBEL
+are still separated by
+.B !
+then, because they can have several lines.
+Buttons use the new line.
 .TP
 .B \-\-quoted\-output
 Quote printed values for the shell.
@@ -806,6 +827,18 @@ turns a field gray.
 .BI \-\-field= LABEL\fR[\fP:TYPE\fR]\fP
 Add a field.
 Without a type, it is a text entry.
+.IP
+.I LABEL
+has the form
+.IR TEXT [! ICON [! TOOLTIP ]]
+for all types, as in
+.BR \-\-button .
+Write
+.B \e!
+and
+.B \e:
+to use these characters in the text:
+.B "\-\-field=\(aqNote\e: be careful\e!\(aq"
 .RS
 .TP 8
 .B H
@@ -832,9 +865,28 @@ The value is
 with
 .B ^
 in front of the selected one.
+Write
+.B \e!
+for an exclamation mark in an item.
 .TP
 .B CBE
 Drop-down list where other text can be entered too.
+.TP
+.B CBL
+Drop-down list with icons and tooltips.
+Each line of the value is an item of the form
+.IR TEXT [! ICON [! TOOLTIP ]],
+with
+.B ^
+in front of the selected one.
+Empty lines are ignored.
+.B \en
+also starts a new item, because values from standard input or from the command of a button have to be a single line.
+Image files are shown in their full size, like on buttons.
+Only the text is printed.
+.TP
+.B CBEL
+The same, but other text can be entered too.
 .TP
 .B CE
 Text entry with suggestions.
@@ -880,6 +932,7 @@ in the value as well as in the output.
 .TP
 .B LBL
 Text, or a horizontal line if the label is empty.
+A value replaces the label, and has the same form.
 .TP
 .B BTN
 Button.
@@ -1274,6 +1327,20 @@ Close the icon.
 Shows the picture in
 .BR \-\-filename .
 A right click offers to scale, rotate and flip it, which does not change the file.
+.PP
+Animated pictures are played if they are GIF or APNG files, or WebP files if GTK has a loader for them.
+The same is true for
+.BR \-\-image ,
+for the icons of buttons, tabs and form fields, and for
+.B \-\-list
+and
+.BR \-\-icons .
+Only
+.B \-\-notification
+and the icons of
+.B \-\-entry
+do not move.
+Animations in a list continue while a script clears and rewrites it.
 .TP
 .BI \-\-size= TYPE
 Show the picture in its original size
@@ -1604,8 +1671,8 @@ yad\-form\-flabel	Label of a form field
 yad\-form\-entry	Text field
 yad\-form\-spin	NUM field
 yad\-form\-check	CHK field
-yad\-form\-combo	CB field
-yad\-form\-edit\-combo	CBE field
+yad\-form\-combo	CB or CBL field
+yad\-form\-edit\-combo	CBE or CBEL field
 yad\-form\-file	FL or DIR field
 yad\-form\-font	FN field
 yad\-form\-color	CLR field
@@ -1645,6 +1712,15 @@ Read the values of a form:
 IFS=\(aq|\(aq read \-r name age color < <(yad\-py \-\-form \e
   \-\-field=Name \-\-field=Age:NUM \-\-field=Color:CB \e
   "" "30!0..120" "Red!^Green!Blue")
+.EE
+.PP
+A drop-down list with icons and tooltips:
+.PP
+.EX
+yad\-py \-\-form \-\-field=\(aqOpen with!folder!Used for all files:CBL\(aq \e
+  \(aqEditor!accessories\-text\-editor!Change the file
+^Terminal!utilities\-terminal!Run the file
+Nothing\(aq
 .EE
 .PP
 Choose from a list of files:

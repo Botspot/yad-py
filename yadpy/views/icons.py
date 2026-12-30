@@ -36,6 +36,9 @@ class IconsView(View):
                                             item_width=options.item_width, activate_on_single_click=bool(options.single_click))
             view.connect('item-activated', lambda _, path: self.activated(path))
         view.set_tooltip_column(TOOLTIP)
+        layout = column if options.compact else view
+        cell = next(cell for cell in layout.get_cells() if isinstance(cell, Gtk.CellRendererPixbuf))
+        self.pictures = dialog.animated_cells(view, layout, cell, PIXBUF, self.redraw)
         self.row, self.cells = None, 0
         if options.read_dir is not None:
             self.folder = dialog.path(options.read_dir)
@@ -50,6 +53,24 @@ class IconsView(View):
     def focus(self):
         self.view.grab_focus()
         return True
+
+    def picture(self, name):
+        """Returns an icon, and plays it if it is animated."""
+        pixbuf = self.dialog.pixbuf(name, not self.options.compact)
+        self.pictures.add(name, pixbuf)
+        return pixbuf
+
+    def redraw(self, pixbuf):
+        """Draw a picture again. Returns whether it is visible."""
+        found, start, end = self.view.get_visible_range()
+        if not found:
+            return False
+        for number in range(int(start.to_string()), int(end.to_string()) + 1):
+            found, row = self.store.iter_nth_child(None, number)
+            if found and self.store.get_value(row, PIXBUF) == pixbuf:
+                self.view.queue_draw()
+                return True
+        return False
 
     def activated(self, path):
         found, row = self.store.get_iter(path)
@@ -70,7 +91,7 @@ class IconsView(View):
                 self.row, self.cells = self.store.append(), NAME
                 self.store.set_value(self.row, FILENAME, '')
             if self.cells == PIXBUF:
-                value = self.dialog.pixbuf(line, not self.options.compact)
+                value = self.picture(line)
             elif self.cells == TERMINAL:
                 value = line.lower() == 'true'
             else:
@@ -123,4 +144,4 @@ class IconsView(View):
             command = re.sub(r'%(.)', lambda match: '%' if match[1] == '%' else '', get('Exec') or '').strip()
         icon = get('Icon')
         return (name, title, GLib.markup_escape_text(get('Comment', True) or title, -1),
-                self.dialog.pixbuf(icon, not self.options.compact) if icon else None, command, get('Terminal') == 'true')
+                self.picture(icon) if icon else None, command, get('Terminal') == 'true')

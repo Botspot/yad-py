@@ -49,6 +49,7 @@ class ListView(View):
         self.eager = EAGER_ICONS
         self.removed = False        # whether rows were removed while icons were waiting
         self.icon_source = 0
+        self.pictures = {}          # column number: animation.Cells
         self.row = None             # row that is being filled from stdin, and its number of cells so far
         self.cells = 0
         self.rows_read = 0
@@ -166,11 +167,34 @@ class ListView(View):
                 column.set_sort_column_id(index)
                 column.set_resizable(True)
             self.view.append_column(column)
+            if kind == 'IMG':
+                self.pictures[index] = self.dialog.animated_cells(
+                    self.view, column, cell, index, lambda pixbuf, index=index, column=column: self.redraw(pixbuf, index, column))
             column.set_clickable(not options.no_click)
             if kind not in ('CHK', 'IMG') and options.expand_column in (0, index + 1):
                 column.set_expand(True)
 
+    def redraw(self, pixbuf, index, column):
+        """Draw the visible cells with this picture again. Returns whether there are any."""
+        found, start, end = self.view.get_visible_range()
+        if not found:
+            return False
+        window, count = self.view.get_bin_window(), 0
+        for number in range(int(start.to_string()), int(end.to_string()) + 1):
+            found, row = self.store.iter_nth_child(None, number)
+            if found and self.store.get_value(row, index) == pixbuf:
+                window.invalidate_rect(self.view.get_cell_area(self.store.get_path(row), column), False)
+                count += 1
+        return count > 0
+
     # --- data ---
+
+    def picture(self, index, name):
+        """Returns the picture for a cell, and plays it if it is animated."""
+        pixbuf = self.dialog.pixbuf(name)
+        if index in self.pictures:
+            self.pictures[index].add(name, pixbuf)
+        return pixbuf
 
     def convert(self, index, text):
         """Returns the value for the model, and what to show if that is different."""
@@ -205,7 +229,7 @@ class ListView(View):
                 if (text, False) in self.dialog.pixbufs or self.eager > 0:
                     self.eager -= 1
                     columns.append(index)
-                    values.append(self.dialog.pixbuf(text))
+                    values.append(self.picture(index, text))
                 else:
                     self.icons.append((row, index, text))
                     if not self.icon_source:
@@ -244,7 +268,7 @@ class ListView(View):
         while self.icons and time.monotonic() < end:
             row, column, name = self.icons.pop(0)
             if not self.removed or self.store.iter_is_valid(row):
-                pixbuf = self.dialog.pixbuf(name)
+                pixbuf = self.picture(column, name)
                 if pixbuf:
                     self.store.set_value(row, column, pixbuf)
         if self.icons:
