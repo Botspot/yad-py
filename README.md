@@ -9,6 +9,9 @@ A drop-in replacement for [yad](https://github.com/v1cont/yad), written in Pytho
 - **Fewer surprises**: `&` in text, links with `://` inside, needlessly tall windows, and [many more](docs/QUIRKS.md).
 - **Quick with real data**: long lists are ready sooner than in yad.
 
+## Why?
+It's simple: I got tired of working around yad bugs, but never had the time to learn its codebase well enough to fix everything and add new features. As of late 2026, a $20/month Claude Code agent is enough to read YAD source code, build a spec, rewrite in python, and build hundreds of tests completely hands-off. Once the python program was up, I handed Claude my wishlist and in less than a day it has everything I wanted. We're living in the future.
+
 ## Install
 
 One package works on all CPU architectures. It needs Debian 11, Ubuntu 22.04 or newer, or something based on them.
