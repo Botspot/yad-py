@@ -42,6 +42,7 @@ To get most of the old behavior back, for example to find out if one of these ch
 
 - **Animated pictures only move in `--picture`** †, and only GIF files. `--image` and the icons of buttons and tabs show the first frame. Now they are played there too, and in form fields, `--list` and `--icons`, and APNG files work everywhere that GIF files do. `--picture` also ignored `--size=fit` for them.
 - **The right click menu of `--picture` does not open** †, at least with GTK 3.24, because yad does not ask GTK for mouse clicks in that place.
+- **Enter does nothing in the location entry of `--file`** (Ctrl+L), no matter what was typed there, because GTK leaves it to the default button and yad has none. Now it opens the folder. Enter on a file, or on the folder that is already open with `--directory`, accepts the dialog.
 - **`--text-info` gets slower with every line** † if `--show-uri` is used, because all of the text is searched again each time. 200 lines with links took about 2 seconds, and 400 lines took 10. yad-py needs 0.3 seconds for both.
 - `--text-info --tail` jumps back to the end when you have scrolled up to read something. Now it only follows while you are at the end.
 - `--notebook` and `--paned` need X11 †, leave shared memory behind when they are killed, and wait forever if one tab is missing. yad-py passes the dialogs through a socket, so they also work on Wayland.

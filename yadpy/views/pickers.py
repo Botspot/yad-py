@@ -2,7 +2,7 @@
 import os
 
 from ..dialog import VERTICAL, View, scrolled
-from ..gtk import GdkPixbuf, GLib, Gtk, Pango
+from ..gtk import GdkPixbuf, Gio, GLib, Gtk, Pango
 from ..options import STRICT, strcompress, warn
 from . import common
 
@@ -39,6 +39,39 @@ class FileView(View):
         chooser.set_select_multiple(bool(options.multiple))
         common.setup_chooser(dialog, chooser)
         chooser.connect('file-activated', lambda _: dialog.accept())
+        self.entries = []
+        if not STRICT:
+            chooser.connect('map', self.watch_focus)
+
+    def watch_focus(self, chooser):
+        """GTK creates the location entry when it is needed (Ctrl+L), and leaves Enter in it to the default button, which yad does not have."""
+        chooser.disconnect_by_func(self.watch_focus)
+        window = chooser.get_toplevel()
+        handler = window.connect('set-focus', lambda _, widget: self.focused(widget))
+        chooser.connect('destroy', lambda _: window.disconnect(handler))
+        self.focused(window.get_focus())
+
+    def focused(self, widget):
+        if widget and widget.__gtype__.name == 'GtkFileChooserEntry' and widget not in self.entries and widget.is_ancestor(self.widget):
+            self.entries.append(widget)
+            widget.connect('activate', self.location_entered)
+
+    def location_entered(self, entry):
+        """Go to the folder that was typed. Accept a file, or the folder that is already open."""
+        options, chooser, text = self.options, self.widget, entry.get_text()
+        folder = chooser.get_current_folder() or os.getcwd()
+        path = Gio.File.new_for_uri(text).get_path() if '://' in text else os.path.join(folder, os.path.expanduser(text))
+        if path and os.path.isdir(path):
+            if not os.path.samefile(path, folder):
+                chooser.set_current_folder(path)
+                if options.save and not options.directory:
+                    entry.set_text('')  # this is where the file name belongs
+            elif options.directory:
+                self.dialog.accept()
+        elif path and (options.save or os.path.exists(path)):
+            self.dialog.accept()
+        else:
+            entry.error_bell()
 
     def may_exit(self, prints):
         options = self.options

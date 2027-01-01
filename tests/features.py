@@ -635,6 +635,33 @@ def test_picture_menu(session):
     wait(lambda: len(windows()) > count, 15)
 
 
+def test_file_location(session):
+    """Enter in the location entry (Ctrl+L) opens the typed folder, and accepts a file or the folder that is already open."""
+    folder = session.folder + '/sub'
+    os.mkdir(folder)
+    with open(folder + '/one.txt', 'w', encoding='ascii'):
+        pass
+
+    def enter(window, text):
+        session.key(window, 'ctrl+a')
+        session.display.xdotool('type', '--delay', '20', text)
+        time.sleep(0.5)  # GTK may still add the rest of the name
+        session.key(window, 'Delete', 'Return')
+        time.sleep(0.5)
+
+    for options, last, result in ((['--directory'], folder, folder), ([], 'one.txt', folder + '/one.txt'),
+                                  (['--save'], 'new.txt', folder + '/new.txt')):
+        process = session.start('--file', *options, '--width=600', '--height=400', cwd='/usr')
+        window = session.window(process)
+        session.key(window, 'ctrl+l')
+        if '--save' not in options:
+            enter(window, '/usr/missing')
+        enter(window, folder + '/')
+        assert process.poll() is None, (options, process.communicate())
+        enter(window, last)
+        assert finish(process) == (0, result + '\n'), options
+
+
 def test_newline_separator(session):
     """With --item-separator='\\n', labels can still have several lines, and CBL items can have icons."""
     process = session.start('--form', '--item-separator=\\n', '--field=One\nTwo!folder!tip:CBL', '--field=b:CB', '--field=c:MFL',
